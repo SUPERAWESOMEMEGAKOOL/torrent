@@ -51,6 +51,9 @@
   .brand .tag { margin-left:auto; text-align:right; line-height:1.35; }
   .label { font:11px var(--mono); color:var(--faded); letter-spacing:.06em; text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
   .ibtn.close { display:none; margin-left:8px; }
+  .label .speak { width:28px; height:28px; margin:-6px -6px -6px auto; }
+  .speak.talking { color:var(--hybrid); }
+  .speak[hidden] { display:none; }
 
   /* Ask bar */
   .ask { display:flex; align-items:center; gap:4px; border:1px solid var(--line2); border-radius:12px; padding:4px 4px 4px 12px; background:rgba(255,255,255,.02);
@@ -186,6 +189,7 @@
 <div id="topbar">
   <button class="ibtn" id="menu" aria-label="Open panel"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M4 7h16v1.6H4zm0 4.2h16v1.6H4zm0 4.2h10v1.6H4z"/></svg></button>
   <div class="t" id="topbar-t">Ask torrent…</div>
+  <button class="ibtn speak" id="mute2" type="button" aria-label="Mute the voice"></button>
   <button class="ibtn" id="st2" aria-label="3D street view" style="font:500 12px var(--mono)">3D</button>
   <button class="ibtn" id="mic2" aria-label="Speak"><svg width="19" height="19" viewBox="0 0 24 24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3m5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
 </div>
@@ -247,7 +251,7 @@
     <hr class="sec">
 
     <div class="sec">
-      <div class="label">Why</div>
+      <div class="label">Why <button class="ibtn speak" id="mute" type="button" aria-label="Mute the voice"></button></div>
       <div class="why" id="why">loading…</div>
       <div class="src" id="src"></div>
     </div>
@@ -431,6 +435,7 @@ function show(d) {
   if (compare) renderCompare(d);
 
   // Why
+  maybeSpeak(d);
   if ($("why").textContent !== d.explanation) {
     $("why").textContent = d.explanation;
     $("why").classList.remove("typing"); void $("why").offsetWidth; $("why").classList.add("typing");
@@ -470,6 +475,54 @@ function updateStreet(c) {
 $("stbtn").onclick = () => setStreet(!document.body.classList.contains("street"));
 $("st2").onclick = () => setStreet(!document.body.classList.contains("street"));
 $("st-back").onclick = () => setStreet(false);
+
+// ---------- Speak the "why" with the browser's own voice (mute is saved on this device) ----------
+const ICON_ON = '<svg width="17" height="17" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4M14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6"/></svg>';
+const ICON_OFF = '<svg width="17" height="17" viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 12A4.5 4.5 0 0 0 14 8v2.2l2.4 2.4q.1-.3.1-.6m2.5 0q0 1.4-.6 2.7l1.5 1.5A9 9 0 0 0 14 3.2v2.1a7 7 0 0 1 5 6.7M4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.3 4.2q-1 .8-2.3 1.2v2.1q2.1-.5 3.7-1.8l2 2 1.3-1.3-9-9zM12 4 9.9 6.1 12 8.2z"/></svg>';
+const canSpeak = "speechSynthesis" in window;
+let muted = localStorage.getItem("torrent-muted") === "1";
+let spokenKey = "", speakTimer = null;
+
+function pickVoice() {
+  const v = speechSynthesis.getVoices();
+  return v.find((x) => /Google UK English Female|Samantha|Karen|Moira/.test(x.name))
+      || v.find((x) => x.lang.startsWith("en-GB")) || v.find((x) => x.lang.startsWith("en"));
+}
+function say(text) {
+  if (muted || !canSpeak) return;
+  speechSynthesis.cancel();                        // never talk over the last sentence
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice();
+  if (v) { u.voice = v; u.lang = v.lang; }
+  u.onstart = () => document.querySelectorAll(".speak").forEach((b) => b.classList.add("talking"));
+  u.onend = u.onerror = () => document.querySelectorAll(".speak").forEach((b) => b.classList.remove("talking"));
+  speechSynthesis.speak(u);
+}
+// Speak when the advice changes (not every small wording change). Gemini's sentence arrives a
+// poll later than the template, so wait a little for it before reading the template out.
+function maybeSpeak(d, force) {
+  const key = [d.recommended, d.crowd_now.scene || "live", d.direction, settings.preference].join("|");
+  if (!force && key === spokenKey) return;
+  clearTimeout(speakTimer);
+  const go = () => { spokenKey = key; say(d.explanation); };
+  if (force || d.explanation_source === "gemini") go(); else speakTimer = setTimeout(go, 6500);
+}
+function renderMute() {
+  for (const b of [$("mute"), $("mute2")]) {
+    b.hidden = !canSpeak;
+    b.innerHTML = muted ? ICON_OFF : ICON_ON;
+    b.setAttribute("aria-label", muted ? "Unmute the voice" : "Mute the voice");
+    b.title = muted ? "voice off · tap to hear the why" : "voice on · tap to mute";
+  }
+}
+function toggleMute() {
+  muted = !muted;
+  localStorage.setItem("torrent-muted", muted ? "1" : "0");
+  if (muted) speechSynthesis.cancel(); else if (last) say(last.explanation);   // unmute: read it now
+  renderMute();
+}
+$("mute").onclick = toggleMute; $("mute2").onclick = toggleMute;
+renderMute();
 
 let cmpKey = "";
 function renderCompare(d) {
@@ -529,6 +582,7 @@ function applyAnswer(d, typed) {
   picked = ORDER.includes(p.view) ? p.view : null;
   cmpKey = "";
   renderChip();
+  maybeSpeak(d, true);   // you asked: always read the answer out
   status(p.transcript ? `heard: “${p.transcript}”` : !typed ? "no request · balanced" :
          p.source === "gemini" ? "understood by gemini · " + (p.summary || prefName).toLowerCase() : "understood by keyword rules (gemini unavailable)");
   $("topbar-t").textContent = p.transcript || typed || "Ask torrent…";
