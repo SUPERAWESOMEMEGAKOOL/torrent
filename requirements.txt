@@ -1,3 +1,5 @@
 # Everything for your Mac: the server packages plus osmnx (to rebuild the map graph)
 -r requirements-server.txt
 osmnx>=2.0
+# Bluetooth scanner for the Mac sensor (not needed on Cloud Run)
+bleak>=0.22
