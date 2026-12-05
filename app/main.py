@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.crowd import CrowdState, main_route
 from app.graph import load_graph
+from app.ai import explain, parse_request
 from app.routing import plan
 
 load_dotenv()
@@ -50,8 +51,25 @@ def get_route(
     preference: Literal["speed", "balanced", "calm"] = "balanced",
     max_minutes: float | None = Query(default=None, gt=0, le=120),
 ):
+    return route_answer(preference, max_minutes, wait=False)  # polled every 3 s: never wait for Gemini
+
+
+class AskRequest(BaseModel):
+    text: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest):
+    """Free text -> Gemini JSON settings -> route -> one-sentence explanation."""
+    parsed = parse_request(req.text)
+    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"]), "parsed": parsed}
+
+
+def route_answer(preference="balanced", max_minutes=None, request_summary="", wait=True):
     result = plan(graph, start_node, end_node, main_edges, crowd.level(), preference, max_minutes)
-    return {**result, "crowd_now": crowd.summary()}
+    now = crowd.summary()
+    sentence, source = explain(result, now, request_summary, wait)
+    return {**result, "crowd_now": now, "explanation": sentence, "explanation_source": source}
 
 
 @app.get("/health")
