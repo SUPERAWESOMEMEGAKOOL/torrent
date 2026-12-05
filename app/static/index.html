@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
 <style>
   :root {
     --bg:#050807; --glass:rgba(9,15,13,.82); --line:#16211d; --line2:#22302b;
@@ -135,6 +136,18 @@
   path.draw { animation:draw 1.1s var(--ease) both; }
   @keyframes draw { from { stroke-dashoffset:var(--len); } to { stroke-dashoffset:0; } }
 
+  /* 3D street */
+  #street { position:fixed; inset:0; z-index:800; display:none; background:var(--bg); }
+  body.street #street { display:block; animation:fadeIn .6s var(--out); }
+  @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+  #street canvas { display:block; width:100%; height:100%; cursor:grab; }
+  #street .hud { position:absolute; right:16px; bottom:16px; max-width:320px; padding:12px 14px; border:1px solid var(--line); border-radius:14px;
+                 background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); pointer-events:none; }
+  #street .hud b { display:block; font:500 26px/1.1 var(--sans); color:var(--bright); letter-spacing:-.02em; }
+  #street .back { position:absolute; top:16px; right:16px; background:var(--glass); backdrop-filter:blur(14px); }
+  #street .loading { position:absolute; inset:0; display:grid; place-items:center; font:12px var(--mono); color:var(--faded); pointer-events:none; }
+  .ctl { display:flex; gap:8px; margin-top:10px; }
+
   /* ---------- Phone ---------- */
   #topbar, #summary, #scrim { display:none; }
   @media (max-width: 700px) {
@@ -150,6 +163,9 @@
                background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); border:1px solid var(--line); border-radius:14px; padding:10px 14px; }
     #summary b { color:var(--bright); font-weight:500; }
     #scrim { position:fixed; inset:0; z-index:950; background:rgba(0,0,0,.45); }
+    body.street #summary { display:none; }
+    #street .back { top:calc(66px + env(safe-area-inset-top)); }
+    #street .hud { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); max-width:none; }
     body.open #scrim { display:block; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .sec { opacity:1; } }
@@ -157,11 +173,18 @@
 </head>
 <body>
 <div id="map"></div>
+<div id="street" aria-label="3D street view">
+  <div class="loading" id="st-load">building the street…</div>
+  <button class="btn back" id="st-back" type="button">back to map</button>
+  <div class="hud"><b id="st-n">–</b><div class="small" id="st-t">people counted on the main path</div>
+    <div class="small" style="margin-top:6px">1 figure = 1 person counted · positions illustrative · drag to look around</div></div>
+</div>
 
 <!-- Phone: small bar and summary over the map -->
 <div id="topbar">
   <button class="ibtn" id="menu" aria-label="Open panel"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M4 7h16v1.6H4zm0 4.2h16v1.6H4zm0 4.2h10v1.6H4z"/></svg></button>
   <div class="t" id="topbar-t">Ask torrent…</div>
+  <button class="ibtn" id="st2" aria-label="3D street view" style="font:500 12px var(--mono)">3D</button>
   <button class="ibtn" id="mic2" aria-label="Speak"><svg width="19" height="19" viewBox="0 0 24 24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3m5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
 </div>
 <div id="summary"><b id="sum-a">Loading…</b><div class="small" id="sum-b"></div></div>
@@ -194,6 +217,7 @@
       <div class="crowdrow"><span class="big" id="people">–</span><span>people</span></div>
       <div class="dotgrid" id="dots" title="Lit dots show how full the main path is"></div>
       <div class="small" id="age">waiting for the first count</div>
+      <div class="ctl"><button class="btn" id="stbtn" type="button">see it in 3d street view</button></div>
     </div>
 
     <hr class="sec">
@@ -400,7 +424,33 @@ function show(d) {
   $("sum-a").textContent = `${NAMES[focus]} route · ${Math.round(r.minutes)} min` + (focus === d.recommended ? " ★" : "");
   $("sum-b").textContent = (c.stale ? "stale count" : `${c.people ?? "–"} people on the main path · live`) + " · tap for more";
   render(d);
+  if (document.body.classList.contains("street")) updateStreet(c);
 }
+
+// ---------- 3D street (street.js is loaded only the first time it opens) ----------
+let street = null;
+async function setStreet(on) {
+  document.body.classList.toggle("street", on);
+  $("stbtn").classList.toggle("on", on);
+  $("stbtn").textContent = on ? "back to map" : "see it in 3d street view";
+  if (!on) { street?.close(); return; }
+  closeP();
+  try {
+    street = street || await import("/static/street.js");
+    $("st-load").style.display = "none";
+    street.open($("street"));
+    if (last) updateStreet(last.crowd_now);
+  } catch (e) { $("st-load").textContent = "3D view needs WebGL · can't load it here"; }
+}
+function updateStreet(c) {
+  $("st-n").textContent = c.people === null ? "–" : `${c.people} ${c.people === 1 ? "person" : "people"}`;
+  $("st-t").textContent = c.stale ? "stale count · last number shown" : "counted on the main path · live";
+  $("st-n").style.color = c.stale ? "" : crowdColour(c.level);
+  street?.setCrowd(c, crowdColour(c.level));
+}
+$("stbtn").onclick = () => setStreet(!document.body.classList.contains("street"));
+$("st2").onclick = () => setStreet(!document.body.classList.contains("street"));
+$("st-back").onclick = () => setStreet(false);
 
 let cmpKey = "";
 function renderCompare(d) {
@@ -558,6 +608,7 @@ $("menu").onclick = openP; $("summary").onclick = openP; $("close").onclick = cl
 $("topbar-t").onclick = () => { openP(); setTimeout(() => $("text").focus(), 300); };
 if (location.hash === "#panel") openP();
 if (location.hash === "#compare") compare = true;   // a link straight to the compare view
+if (location.hash === "#street") setStreet(true);   // a link straight to the 3D street
 
 poll();
 setInterval(poll, POLL_MS);

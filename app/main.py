@@ -8,6 +8,7 @@ from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.crowd import CrowdState, main_route
@@ -106,6 +107,9 @@ PAGE = Path(__file__).resolve().parent / "static" / "index.html"
 @app.get("/")
 def page():
     return FileResponse(PAGE)
+
+
+app.mount("/static", StaticFiles(directory=PAGE.parent), name="static")   # street.js (3D view)
 
 
 @app.get("/health")
