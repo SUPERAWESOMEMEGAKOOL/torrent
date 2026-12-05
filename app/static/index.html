@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torrent - walk around the rush</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --green:#2e9d5b; --amber:#e0a100; --red:#d64545; --blue:#2b6cd8; --ink:#1b1f24; --muted:#5f6b76; --line:#e3e6ea; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f7f9; }
+  header { display:flex; align-items:baseline; gap:.6rem; padding:.7rem 1rem; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:1.3rem; }
+  header span { color:var(--muted); font-size:.95rem; }
+  #map { height:52vh; min-height:280px; }
+  main { max-width:720px; margin:0 auto; padding:.8rem; display:grid; grid-template-columns:minmax(0,1fr); gap:.7rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
+  .big { font-size:2rem; font-weight:700; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .badge { font-size:.8rem; font-weight:700; padding:.2rem .6rem; border-radius:99px; color:#fff; }
+  .live { background:var(--green); } .stale { background:#8a939b; }
+  .routes { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.7rem; }
+  .route { border:2px solid var(--line); }
+  .route.pick { border-color:var(--ink); }
+  .route h2 { margin:0 0 .2rem; font-size:1rem; display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .4rem; }
+  .swatch { width:14px; height:14px; border-radius:3px; display:inline-block; }
+  .tag { font-size:.75rem; font-weight:700; background:var(--ink); color:#fff; padding:.1rem .45rem; border-radius:6px; }
+  #why { font-size:1.05rem; }
+  form { display:flex; gap:.5rem; }
+  input { flex:1; font:inherit; padding:.55rem .7rem; border:1px solid #c9ced4; border-radius:8px; min-width:0; }
+  button { font:inherit; font-weight:600; padding:.55rem .9rem; border:0; border-radius:8px; background:var(--ink); color:#fff; }
+  button:disabled { opacity:.6; }
+  .bar { height:8px; border-radius:4px; background:var(--line); overflow:hidden; margin-top:.4rem; }
+  .bar div { height:100%; width:0; transition:width .6s, background .6s; }
+  footer { text-align:center; color:var(--muted); font-size:.8rem; padding:0 1rem 1.2rem; }
+  #error { display:none; background:#fff4e5; border-color:#f0c27a; }
+</style>
+</head>
+<body>
+<header><h1>Torrent</h1><span>walk around the rush</span></header>
+<div id="map"></div>
+<main>
+  <div class="card" id="error">Can't reach the server. Retrying every 3 s…</div>
+
+  <div class="card">
+    <div class="row">
+      <div><div class="muted">People counted on the main path</div><div class="big" id="people">–</div></div>
+      <span class="badge stale" id="badge">Stale</span>
+    </div>
+    <div class="bar"><div id="levelbar"></div></div>
+    <div class="muted" id="age">Waiting for the first count</div>
+  </div>
+
+  <div class="routes">
+    <div class="card route" id="card-fastest">
+      <h2><span class="swatch" id="sw-fastest"></span>Fastest <span class="tag" id="tag-fastest" hidden>Go</span></h2>
+      <div class="big" id="min-fastest">–</div>
+      <div class="muted" id="crowd-fastest">–</div>
+    </div>
+    <div class="card route" id="card-calmer">
+      <h2><span class="swatch" style="background:var(--blue)"></span>Calmer <span class="tag" id="tag-calmer" hidden>Go</span></h2>
+      <div class="big" id="min-calmer">–</div>
+      <div class="muted" id="crowd-calmer">–</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="why">Loading…</div>
+    <div class="muted" id="why-source"></div>
+  </div>
+
+  <div class="card">
+    <form id="ask">
+      <input id="text" maxlength="300" placeholder="e.g. I'm late for my train / I hate crowds" aria-label="What do you need?">
+      <button id="go">Ask</button>
+    </form>
+    <div class="muted" id="ask-status">Tell Torrent what matters to you. Gemini reads it.</div>
+  </div>
+</main>
+<footer>Venue (Mapletree Business City) → Labrador Park MRT. Counts only: Torrent never stores device addresses or names, and uses no cameras.<br>Map © OpenStreetMap contributors.</footer>
+
+<script>
+const POLL_MS = 3000;
+// What the user asked for. Polls keep using it, so the advice stays theirs.
+let settings = { preference: "balanced", max_minutes: null, request: "" };
+let fitted = false;
+
+const map = L.map("map", { zoomControl: true });
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: "© OpenStreetMap contributors"
+}).addTo(map);
+map.setView([1.2742, 103.8013], 16);
+L.marker([1.27616, 103.80005]).addTo(map).bindTooltip("Venue", { permanent: true, direction: "top" });
+L.marker([1.27220, 103.80270]).addTo(map).bindTooltip("Labrador Park MRT", { permanent: true, direction: "top" });
+const fastLine = L.polyline([], { weight: 6 }).addTo(map);
+const calmLine = L.polyline([], { color: "#2b6cd8", weight: 6, dashArray: "1 10", lineCap: "round" }).addTo(map);
+
+function crowdColour(level) {
+  if (level >= 0.66) return "#d64545";   // red: busy
+  if (level >= 0.33) return "#e0a100";   // amber
+  return "#2e9d5b";                      // green: quiet
+}
+function $(id) { return document.getElementById(id); }
+function pct(x) { return Math.round(x * 100) + "% of walk in crowd"; }
+
+function show(d) {
+  $("error").style.display = "none";
+  const c = d.crowd_now;
+  // Live count and badge. Never show stale data as live.
+  $("people").textContent = c.people === null ? "–" : c.people;
+  $("badge").textContent = c.stale ? "Stale" : "Live";
+  $("badge").className = "badge " + (c.stale ? "stale" : "live");
+  $("age").textContent = c.age_seconds === null ? "Waiting for the first count"
+    : (c.stale ? "No update for " + Math.round(c.age_seconds / 60) + " min" : "Updated " + c.age_seconds + " s ago");
+  $("levelbar").style.width = Math.round(c.level * 100) + "%";
+  $("levelbar").style.background = crowdColour(c.level);
+
+  // Routes on the map: the fastest route is the main path, coloured by crowd.
+  const colour = crowdColour(c.level);
+  fastLine.setLatLngs(d.fastest.line).setStyle({ color: colour });
+  calmLine.setLatLngs(d.calmer.line);
+  const pickFast = d.recommended === "fastest";
+  fastLine.setStyle({ weight: pickFast ? 9 : 5, opacity: pickFast ? 1 : 0.7 });
+  calmLine.setStyle({ weight: pickFast ? 5 : 8, opacity: pickFast ? 0.7 : 1 });
+  (pickFast ? fastLine : calmLine).bringToFront();
+  if (!fitted) { map.fitBounds(fastLine.getBounds().extend(calmLine.getBounds()), { padding: [30, 30] }); fitted = true; }
+
+  // Route cards.
+  $("sw-fastest").style.background = colour;
+  for (const name of ["fastest", "calmer"]) {
+    $("min-" + name).textContent = Math.round(d[name].minutes) + " min";
+    $("crowd-" + name).textContent = pct(d[name].crowd);
+    $("tag-" + name).hidden = d.recommended !== name;
+    $("card-" + name).classList.toggle("pick", d.recommended === name);
+  }
+
+  // Explanation.
+  $("why").textContent = d.explanation;
+  $("why-source").textContent = d.explanation_source === "gemini" ? "Explained by Gemini" : "Explained by template";
+}
+
+async function poll() {
+  const q = new URLSearchParams({ preference: settings.preference });
+  if (settings.max_minutes) q.set("max_minutes", settings.max_minutes);
+  if (settings.request) q.set("request", settings.request);
+  try {
+    const r = await fetch("/api/route?" + q);
+    if (!r.ok) throw new Error(r.status);
+    show(await r.json());
+  } catch (e) {
+    $("error").style.display = "block";
+  }
+}
+
+$("ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("text").value.trim();
+  $("go").disabled = true;
+  $("ask-status").textContent = "Thinking…";
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    settings = { preference: d.parsed.preference, max_minutes: d.parsed.max_minutes, request: d.parsed.summary || "" };
+    if (d.parsed.source !== "gemini") settings.request = "";
+    $("ask-status").textContent = text
+      ? "Understood: " + d.parsed.preference + (d.parsed.max_minutes ? ", max " + d.parsed.max_minutes + " min" : "")
+        + (d.parsed.source === "gemini" ? " (Gemini)" : " (keyword rules)")
+      : "No request: using balanced.";
+    show(d);
+  } catch (e) {
+    $("ask-status").textContent = "Couldn't send that. Try again.";
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>

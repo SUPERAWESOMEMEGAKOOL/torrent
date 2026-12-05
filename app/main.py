@@ -1,11 +1,13 @@
 """Torrent server. Run locally with:  uvicorn app.main:app --reload"""
 import os
 import secrets
+from pathlib import Path
 
 from dotenv import load_dotenv
 from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.crowd import CrowdState, main_route
@@ -50,8 +52,9 @@ def get_crowd():
 def get_route(
     preference: Literal["speed", "balanced", "calm"] = "balanced",
     max_minutes: float | None = Query(default=None, gt=0, le=120),
+    request: str = Query(default="", max_length=80),  # Gemini's summary of what the user asked
 ):
-    return route_answer(preference, max_minutes, wait=False)  # polled every 3 s: never wait for Gemini
+    return route_answer(preference, max_minutes, request, wait=False)  # polled every 3 s: never wait for Gemini
 
 
 class AskRequest(BaseModel):
@@ -70,6 +73,14 @@ def route_answer(preference="balanced", max_minutes=None, request_summary="", wa
     now = crowd.summary()
     sentence, source = explain(result, now, request_summary, wait)
     return {**result, "crowd_now": now, "explanation": sentence, "explanation_source": source}
+
+
+PAGE = Path(__file__).resolve().parent / "static" / "index.html"
+
+
+@app.get("/")
+def page():
+    return FileResponse(PAGE)
 
 
 @app.get("/health")

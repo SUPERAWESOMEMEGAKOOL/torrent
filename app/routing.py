@@ -61,11 +61,10 @@ def plan(g, start, end, main_edges, level, preference="balanced", max_minutes=No
     crowd_by_edge = {key: level for key in main_edges}
 
     fast_nodes = nx.shortest_path(g, start, end, weight="length")
-    calm_nodes = nx.shortest_path(g, start, end, weight=_cost_fn(crowd_by_edge))
-    if calm_nodes == fast_nodes:
-        # Crowd is low, so both are the same. Still find the alternative a packed
-        # main path would give, so the map always shows a calmer option.
-        calm_nodes = nx.shortest_path(g, start, end, weight=_cost_fn(crowd_by_edge, level_override=1.0))
+    # The calmer route is the cheapest walk when the main path is packed (crowd = 1).
+    # So it is always the same street, and the map does not jump when the count changes.
+    # Its crowd exposure and minutes below still use the real, live crowd.
+    calm_nodes = nx.shortest_path(g, start, end, weight=_cost_fn(crowd_by_edge, level_override=1.0))
 
     fastest = describe(g, fast_nodes, crowd_by_edge)
     calmer = describe(g, calm_nodes, crowd_by_edge)
