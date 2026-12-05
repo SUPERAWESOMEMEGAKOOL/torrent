@@ -1,0 +1,10 @@
+# Files NOT uploaded to Google Cloud when deploying. Never upload secrets.
+.env
+.venv/
+.git/
+.gitignore
+__pycache__/
+cache/
+sensor/
+.vscode/
+.claude/

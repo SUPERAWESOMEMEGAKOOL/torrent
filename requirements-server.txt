@@ -1,0 +1,6 @@
+# Only what the server needs on Cloud Run (no osmnx: the graph is already saved in data/)
+fastapi>=0.115
+uvicorn[standard]>=0.32
+networkx>=3.3
+google-genai>=1.0
+python-dotenv>=1.0
