@@ -1,0 +1,59 @@
+"""Torrent server. Run locally with:  uvicorn app.main:app --reload"""
+import os
+import secrets
+
+from dotenv import load_dotenv
+from typing import Literal
+
+from fastapi import FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.crowd import CrowdState, main_route
+from app.graph import load_graph
+from app.routing import plan
+
+load_dotenv()
+
+SENSOR_TOKEN = os.getenv("SENSOR_TOKEN", "")
+try:
+    PACKED_COUNT = max(1, int(os.getenv("PACKED_COUNT", "60")))
+except ValueError:
+    PACKED_COUNT = 60
+
+app = FastAPI(title="Torrent")
+graph = load_graph()                      # from data/graph.graphml, never downloads
+start_node, end_node, main_edges = main_route(graph)
+crowd = CrowdState(PACKED_COUNT)
+
+
+class SensorReading(BaseModel):
+    count: int = Field(strict=True, ge=0, le=5000)  # whole number, 0 to 5000
+
+
+@app.post("/sensor")
+def post_sensor(reading: SensorReading, x_sensor_token: str = Header(default="")):
+    if not SENSOR_TOKEN:
+        raise HTTPException(503, "Server has no SENSOR_TOKEN set")
+    if not secrets.compare_digest(x_sensor_token, SENSOR_TOKEN):
+        raise HTTPException(401, "Wrong or missing X-Sensor-Token")
+    crowd.update(reading.count)
+    return {"ok": True, **crowd.summary()}
+
+
+@app.get("/api/crowd")
+def get_crowd():
+    return {**crowd.summary(), "main_route_segments": len(main_edges)}
+
+
+@app.get("/api/route")
+def get_route(
+    preference: Literal["speed", "balanced", "calm"] = "balanced",
+    max_minutes: float | None = Query(default=None, gt=0, le=120),
+):
+    result = plan(graph, start_node, end_node, main_edges, crowd.level(), preference, max_minutes)
+    return {**result, "crowd_now": crowd.summary()}
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "graph_points": len(graph)}
