@@ -27,6 +27,7 @@ app = FastAPI(title="Torrent")
 graph = load_graph()                      # from data/graph.graphml, never downloads
 start_node, end_node, main_edges = main_route(graph)
 crowd = CrowdState(PACKED_COUNT)
+last_choice = {}  # (preference, max_minutes) -> last recommendation, for the sticky rule
 
 
 class SensorReading(BaseModel):
@@ -69,7 +70,10 @@ def ask(req: AskRequest):
 
 
 def route_answer(preference="balanced", max_minutes=None, request_summary="", wait=True):
-    result = plan(graph, start_node, end_node, main_edges, crowd.level(), preference, max_minutes)
+    key = (preference, max_minutes)
+    result = plan(graph, start_node, end_node, main_edges, crowd.level(), preference, max_minutes,
+                  previous=last_choice.get(key))
+    last_choice[key] = result["recommended"]
     now = crowd.summary()
     sentence, source = explain(result, now, request_summary, wait)
     return {**result, "crowd_now": now, "explanation": sentence, "explanation_source": source}

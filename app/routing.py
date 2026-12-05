@@ -11,6 +11,11 @@ WALK_M_PER_MIN = 80      # normal walking speed (4.8 km/h)
 
 # How much the calmer route must cut crowd exposure (0-1) before we recommend it,
 # and the most extra minutes we accept for it. Gemini can change the preference.
+# Sticky recommendation ("hysteresis"): a noisy count near the line must not make the
+# advice flip. Switch to calmer only when the cut is clearly above min_cut, and back
+# to fastest only when it is clearly below. 0.04 is about 3 people at PACKED_COUNT 40.
+STICKY = 0.04
+
 RULES = {
     "speed":    {"min_cut": 0.50, "max_extra_min": 2},
     "balanced": {"min_cut": 0.20, "max_extra_min": 6},
@@ -55,8 +60,11 @@ def _dist2(p, q):
     return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
 
 
-def plan(g, start, end, main_edges, level, preference="balanced", max_minutes=None):
-    """Return the fastest route, the calmer route and the recommendation."""
+def plan(g, start, end, main_edges, level, preference="balanced", max_minutes=None, previous=None):
+    """Return the fastest route, the calmer route and the recommendation.
+
+    previous: the last recommendation for the same settings ("fastest"/"calmer"/None).
+    """
     rules = RULES.get(preference, RULES["balanced"])
     crowd_by_edge = {key: level for key in main_edges}
 
@@ -77,7 +85,7 @@ def plan(g, start, end, main_edges, level, preference="balanced", max_minutes=No
 
     if calm_nodes == fast_nodes:
         choice, reason = "fastest", "same_route"
-    elif cut < rules["min_cut"]:
+    elif cut < rules["min_cut"] + (-STICKY if previous == "calmer" else STICKY if previous == "fastest" else 0):
         # Either the main path is quiet, or avoiding it does not help enough for this preference.
         choice, reason = "fastest", ("crowd_low" if fastest["crowd"] < 0.3 else "small_gain")
     elif extra > limit:
