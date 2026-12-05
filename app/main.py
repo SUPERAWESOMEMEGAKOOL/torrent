@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.crowd import CrowdState, main_route
 from app.graph import load_graph
 from app.ai import MAX_AUDIO, explain, parse_request, parse_voice
+from app import demo
 from app.routing import find_routes, plan
 
 load_dotenv()
@@ -29,7 +30,7 @@ graph = load_graph()                      # from data/graph.graphml, never downl
 start_node, end_node, main_edges = main_route(graph)
 node_lists = find_routes(graph, start_node, end_node, main_edges)   # fast / hybrid / calm, once
 crowd = CrowdState(PACKED_COUNT)
-last_choice = {}  # (preference, max_minutes) -> last recommendation, for the sticky rule
+last_choice = {}  # (preference, max_minutes, scene) -> last recommendation, for the sticky rule
 
 
 class SensorReading(BaseModel):
@@ -56,8 +57,9 @@ def get_route(
     preference: Literal["speed", "balanced", "calm"] = "balanced",
     max_minutes: float | None = Query(default=None, gt=0, le=120),
     request: str = Query(default="", max_length=80),  # Gemini's summary of what the user asked
+    scene: Literal[demo.NAMES] = "none",              # a scripted demo scene, or "none" = live count
 ):
-    return route_answer(preference, max_minutes, request, wait=False)  # polled every 3 s: never wait for Gemini
+    return route_answer(preference, max_minutes, request, wait=False, scene=scene)  # polled every 3 s: never wait for Gemini
 
 
 class AskRequest(BaseModel):
@@ -68,7 +70,8 @@ class AskRequest(BaseModel):
 def ask(req: AskRequest):
     """Free text -> Gemini JSON settings -> route -> one-sentence explanation."""
     parsed = parse_request(req.text)
-    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"]), "parsed": parsed}
+    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"], scene=parsed["scene"]),
+            "parsed": parsed}
 
 
 AUDIO_TYPES = ("audio/wav", "audio/x-wav", "audio/wave")
@@ -88,17 +91,23 @@ async def voice(request: Request):
     parsed = parse_voice(audio, "audio/wav")
     if parsed is None:
         raise HTTPException(422, "Couldn't understand that. Try again, or type your request.")
-    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"]), "parsed": parsed}
+    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"], scene=parsed["scene"]),
+            "parsed": parsed}
 
 
-def route_answer(preference="balanced", max_minutes=None, request_summary="", wait=True):
-    key = (preference, max_minutes)
-    result = plan(graph, node_lists, main_edges, crowd.level(), preference, max_minutes,
+def route_answer(preference="balanced", max_minutes=None, request_summary="", wait=True, scene="none"):
+    # A demo scene uses its simulated count; otherwise the live Bluetooth count.
+    now = demo.crowd_summary(scene) if scene in demo.SCENES else crowd.summary()
+    key = (preference, max_minutes, scene)
+    result = plan(graph, node_lists, main_edges, now["level"], preference, max_minutes,
                   previous=last_choice.get(key))
     last_choice[key] = result["recommended"]
-    now = crowd.summary()
     sentence, source = explain(result, now, request_summary, wait)
-    return {**result, "crowd_now": now, "explanation": sentence, "explanation_source": source}
+    to_venue = now.get("scene") == "arrive"
+    if to_venue:
+        demo.reverse_routes(result)
+    return {**result, "crowd_now": now, "direction": "to_venue" if to_venue else "to_mrt",
+            "explanation": sentence, "explanation_source": source}
 
 
 PAGE = Path(__file__).resolve().parent / "static" / "index.html"

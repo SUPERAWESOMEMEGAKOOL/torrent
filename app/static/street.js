@@ -2,7 +2,6 @@
 // Positions are illustrative: the count is real, where each figure walks is random.
 // Loaded only when someone opens the 3D view.
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const MAX_FIGURES = 80;            // more than this gets slow on phones
 const HALF = 34;                   // street runs from z = -HALF to +HALF (metres)
@@ -12,7 +11,7 @@ const KERB = 0.15;                 // pavement height
 const SIZE = 1.8;                  // figures are drawn a bit big, so you can see them from above
 const BODY_COLOURS = ["#e7e5df", "#c4b5fd", "#5eead4", "#f4a261", "#93c5fd", "#fda4af", "#d9f99d", "#a8a29e"];
 
-let renderer, scene, camera, controls, clock;
+let renderer, scene, camera, clock;
 let figures = [];
 let target = 0;
 const glow = new THREE.MeshBasicMaterial({ color: "#34d399" });                       // visors + kerb lines
@@ -30,15 +29,7 @@ function build(box) {
   scene.fog = new THREE.Fog("#050807", 45, 110);
   camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   camera.position.set(14, 20, 30);    // high above the street: the slow turn never hits a building
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.5, 0);
-  controls.enableDamping = true;
-  controls.enablePan = false;
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.35;
-  controls.minDistance = 20;
-  controls.maxDistance = 70;
-  controls.maxPolarAngle = 1.0;    // always look down from above the roofs
+  camera.lookAt(0, 0.5, 0);           // fixed camera: the view never moves
   clock = new THREE.Clock();
 
   scene.add(new THREE.HemisphereLight("#cfe8df", "#0a0f0d", 1.1));
@@ -231,7 +222,6 @@ function frame() {
     if (f.leaving && f.scale < 0.02) { scene.remove(f.root); return false; }
     return true;
   });
-  controls.update();
   renderer.render(scene, camera);
 }
 

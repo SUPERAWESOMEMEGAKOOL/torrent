@@ -79,6 +79,8 @@
   .live i { width:7px; height:7px; border-radius:50%; background:var(--faded); }
   .live.on { color:var(--quiet); } .live.on i { background:var(--quiet); animation:twinkle 2s infinite; box-shadow:0 0 8px var(--quiet); }
   .live.off { color:var(--faded); }
+  .live.demo { color:var(--hybrid); } .live.demo i { background:var(--hybrid); box-shadow:0 0 8px var(--hybrid); }
+  .chip.demo { border-color:rgba(196,181,253,.4); color:var(--hybrid); }
   @keyframes twinkle { 0%,55%,100% { opacity:1; } 75% { opacity:.3; } }
   .dotgrid { display:grid; grid-template-columns:repeat(20, 1fr); gap:5px; margin:14px 0 8px; }
   .dotgrid span { aspect-ratio:1; border-radius:50%; background:var(--line2); transition:background .4s var(--out), box-shadow .4s, transform .4s var(--out); transform:scale(.7); }
@@ -140,7 +142,7 @@
   #street { position:fixed; inset:0; z-index:800; display:none; background:var(--bg); }
   body.street #street { display:block; animation:fadeIn .6s var(--out); }
   @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
-  #street canvas { display:block; width:100%; height:100%; cursor:grab; }
+  #street canvas { display:block; width:100%; height:100%; }
   #street .hud { position:absolute; right:16px; bottom:16px; max-width:320px; padding:12px 14px; border:1px solid var(--line); border-radius:14px;
                  background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); pointer-events:none; }
   #street .hud b { display:block; font:500 26px/1.1 var(--sans); color:var(--bright); letter-spacing:-.02em; }
@@ -177,7 +179,7 @@
   <div class="loading" id="st-load">building the street…</div>
   <button class="btn back" id="st-back" type="button">back to map</button>
   <div class="hud"><b id="st-n">–</b><div class="small" id="st-t">people counted on the main path</div>
-    <div class="small" style="margin-top:6px">1 figure = 1 person counted · positions illustrative · drag to look around</div></div>
+    <div class="small" style="margin-top:6px">1 figure = 1 person counted · positions illustrative</div></div>
 </div>
 
 <!-- Phone: small bar and summary over the map -->
@@ -195,7 +197,7 @@
     <div class="sec brand">
       <div class="mark"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="#050807" d="M3 15.5c3 0 3-3 6-3s3 3 6 3 3-3 6-3v2.6c-3 0-3 3-6 3s-3-3-6-3-3 3-6 3zm0-7c3 0 3-3 6-3s3 3 6 3 3-3 6-3v2.6c-3 0-3 3-6 3S12 8.1 9 8.1s-3 3-6 3z"/></svg></div>
       <div><b>torrent</b><div class="tag">walk around the rush</div></div>
-      <div class="tag">MBC →<br>LABRADOR PK</div>
+      <div class="tag" id="dir">MBC →<br>LABRADOR PK</div>
       <button class="ibtn close" id="close" aria-label="Close panel"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M18.3 5.7 16.9 4.3 12 9.2 7.1 4.3 5.7 5.7l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9z"/></svg></button>
     </div>
 
@@ -266,7 +268,8 @@ const COLOUR = { fastest: "#f4a261", hybrid: "#c4b5fd", calmer: "#5eead4" };
 const $ = (id) => document.getElementById(id);
 const phone = () => matchMedia("(max-width: 700px)").matches;
 
-let settings = { preference: "balanced", max_minutes: null, request: "", label: "" };
+const NO_SETTINGS = { preference: "balanced", max_minutes: null, request: "", label: "", scene: "none" };
+let settings = { ...NO_SETTINGS };
 let picked = null;          // route the user chose; null = follow the recommendation
 let compare = false;
 let last = null, lastRec = null, drawnKey = "", fitted = false;
@@ -277,8 +280,19 @@ L.control.zoom({ position: "topright" }).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
-L.marker(VENUE, { icon: L.divIcon({ className: "", html: '<div class="startpin"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) }).addTo(map);
-L.marker(MRT, { icon: L.divIcon({ className: "", html: '<span class="mrtpin">MRT</span>', iconSize: [0, 0] }) }).addTo(map);
+const startIcon = L.divIcon({ className: "", html: '<div class="startpin"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
+const labelIcon = (t) => L.divIcon({ className: "", html: `<span class="mrtpin">${t}</span>`, iconSize: [0, 0] });
+const venuePin = L.marker(VENUE, { icon: startIcon }).addTo(map);
+const mrtPin = L.marker(MRT, { icon: labelIcon("MRT") }).addTo(map);
+let direction = "to_mrt";
+function setDirection(dir) {   // arriving demo: start at the MRT, end at the venue
+  if (dir === direction) return;
+  direction = dir;
+  const toVenue = dir === "to_venue";
+  venuePin.setIcon(toVenue ? labelIcon("MBC") : startIcon);
+  mrtPin.setIcon(toVenue ? startIcon : labelIcon("MRT"));
+  $("dir").innerHTML = toVenue ? "LABRADOR PK →<br>MBC" : "MBC →<br>LABRADOR PK";
+}
 const routeGroup = L.layerGroup().addTo(map);
 
 function crowdColour(c) { return c >= 0.66 ? "#f87171" : c >= 0.33 ? "#fbbf24" : "#34d399"; }
@@ -314,9 +328,10 @@ function animateDraw() {
 function render(d) {
   const focus = picked || d.recommended;
   const view = compare ? "cmp" : focus;
-  const key = view + "|" + d.crowd_now.level;
+  const key = view + "|" + d.crowd_now.level + "|" + d.direction;
   if (key === drawnKey) return;
-  const newView = drawnKey.split("|")[0] !== view;
+  const [oldView, , oldDir] = drawnKey.split("|");
+  const newView = oldView !== view || oldDir !== d.direction;
   drawnKey = key;
   routeGroup.clearLayers();
   const names = compare ? ["calmer", "hybrid", "fastest"] : [focus];
@@ -329,10 +344,11 @@ function render(d) {
         html: `<span class="rlabel" style="background:${COLOUR[n]}">${NAMES[n]} · ${Math.round(d.routes[n].minutes)} min</span>` }) }).addTo(routeGroup);
     }
   }
-  // dotted links: venue -> route start, route end -> MRT
+  // dotted links: start place -> route start, route end -> end place
   const line = lineOf(d.routes[focus]);
-  L.polyline([VENUE, line[0]], { color: "#eef3f1", weight: 2, dashArray: "1 6", opacity: .6 }).addTo(routeGroup);
-  L.polyline([line[line.length - 1], MRT], { color: "#eef3f1", weight: 2, dashArray: "1 6", opacity: .6 }).addTo(routeGroup);
+  const [from, to] = d.direction === "to_venue" ? [MRT, VENUE] : [VENUE, MRT];
+  L.polyline([from, line[0]], { color: "#eef3f1", weight: 2, dashArray: "1 6", opacity: .6 }).addTo(routeGroup);
+  L.polyline([line[line.length - 1], to], { color: "#eef3f1", weight: 2, dashArray: "1 6", opacity: .6 }).addTo(routeGroup);
   if (!fitted) {   // zoom first, THEN measure the lines for the draw animation
     const b = L.latLngBounds(ORDER.flatMap((n) => lineOf(d.routes[n])));
     map.fitBounds(b, { animate: false, ...(phone() ? { paddingTopLeft: [24, 140], paddingBottomRight: [24, 30] } : { paddingTopLeft: [420, 50], paddingBottomRight: [70, 50] }) });
@@ -380,10 +396,12 @@ function show(d) {
   if (d.recommended !== lastRec) { lastRec = d.recommended; if (!picked) drawnKey = ""; }
   const focus = picked || d.recommended;
 
+  setDirection(d.direction || "to_mrt");
   scramble($("people"), c.people === null ? "–" : c.people);
-  $("live").className = "live " + (c.stale ? "off" : "on");
-  $("live-t").textContent = c.stale ? "stale" : "live";
-  $("age").textContent = c.age_seconds === null ? "waiting for the first count"
+  $("live").className = "live " + (c.demo ? "demo" : c.stale ? "off" : "on");
+  $("live-t").textContent = c.demo ? "demo" : c.stale ? "stale" : "live";
+  $("age").textContent = c.demo ? `demo scene · simulated count, not live · ${c.where}`
+    : c.age_seconds === null ? "waiting for the first count"
     : c.stale ? `no update for ${Math.round(c.age_seconds / 60)} min · last count shown`
     : `updated ${c.age_seconds}s ago · all dots lit = packed (${c.packed_count})`;
   dots(c.people, c.packed_count, c.level);
@@ -422,7 +440,7 @@ function show(d) {
     : "explained by template";
 
   $("sum-a").textContent = `${NAMES[focus]} route · ${Math.round(r.minutes)} min` + (focus === d.recommended ? " ★" : "");
-  $("sum-b").textContent = (c.stale ? "stale count" : `${c.people ?? "–"} people on the main path · live`) + " · tap for more";
+  $("sum-b").textContent = (c.demo ? `demo · ${c.where}` : c.stale ? "stale count" : `${c.people ?? "–"} people on the main path · live`) + " · tap for more";
   render(d);
   if (document.body.classList.contains("street")) updateStreet(c);
 }
@@ -444,7 +462,8 @@ async function setStreet(on) {
 }
 function updateStreet(c) {
   $("st-n").textContent = c.people === null ? "–" : `${c.people} ${c.people === 1 ? "person" : "people"}`;
-  $("st-t").textContent = c.stale ? "stale count · last number shown" : "counted on the main path · live";
+  $("st-t").textContent = c.demo ? `demo scene · simulated · ${c.title.toLowerCase()}`
+    : c.stale ? "stale count · last number shown" : "counted on the main path · live";
   $("st-n").style.color = c.stale ? "" : crowdColour(c.level);
   street?.setCrowd(c, crowdColour(c.level));
 }
@@ -487,6 +506,7 @@ async function poll() {
   const q = new URLSearchParams({ preference: settings.preference });
   if (settings.max_minutes) q.set("max_minutes", settings.max_minutes);
   if (settings.request) q.set("request", settings.request);
+  if (settings.scene !== "none") q.set("scene", settings.scene);
   try {
     const r = await fetch("/api/route?" + q);
     if (!r.ok) throw new Error(r.status);
@@ -501,7 +521,9 @@ function applyAnswer(d, typed) {
   const prefName = { speed: "in a hurry", calm: "avoid crowds", balanced: "balanced" }[p.preference];
   settings = { preference: p.preference, max_minutes: p.max_minutes,
                request: p.source === "gemini" ? (p.summary || "") : "",
-               label: typed ? prefName + (p.max_minutes ? ` · ≤${p.max_minutes} min` : "") : "" };
+               scene: p.scene || "none",
+               label: p.scene && p.scene !== "none" ? "demo · " + d.crowd_now.title.toLowerCase()
+                    : typed ? prefName + (p.max_minutes ? ` · ≤${p.max_minutes} min` : "") : "" };
   // Gemini's "view": show one route, compare them all, or follow the recommendation.
   compare = p.view === "compare";
   picked = ORDER.includes(p.view) ? p.view : null;
@@ -518,10 +540,10 @@ function renderChip() {
   $("chipbox").innerHTML = "";
   if (!settings.label) return;
   const chip = document.createElement("span");
-  chip.className = "chip"; chip.textContent = settings.label;
+  chip.className = "chip" + (settings.scene !== "none" ? " demo" : ""); chip.textContent = settings.label;
   const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Clear");
-  x.onclick = () => { settings = { preference: "balanced", max_minutes: null, request: "", label: "" }; picked = null; compare = false;
-                      $("text").value = ""; status("back to balanced"); renderChip(); poll(); };
+  x.onclick = () => { settings = { ...NO_SETTINGS }; picked = null; compare = false;
+                      $("text").value = ""; status("back to the live count"); renderChip(); poll(); };
   chip.appendChild(x); $("chipbox").appendChild(chip);
 }
 
@@ -609,6 +631,10 @@ $("topbar-t").onclick = () => { openP(); setTimeout(() => $("text").focus(), 300
 if (location.hash === "#panel") openP();
 if (location.hash === "#compare") compare = true;   // a link straight to the compare view
 if (location.hash === "#street") setStreet(true);   // a link straight to the 3D street
+// Backup links for the demo scenes (if voice or Gemini is slow on stage): #arrive, #lunch, #leave
+const SCENE_LABEL = { arrive: "arriving from labrador park mrt", lunch: "going out for lunch", leave: "everyone leaving the event" };
+const sceneHash = location.hash.slice(1);
+if (SCENE_LABEL[sceneHash]) { settings = { ...NO_SETTINGS, scene: sceneHash, label: "demo · " + SCENE_LABEL[sceneHash] }; renderChip(); }
 
 poll();
 setInterval(poll, POLL_MS);
