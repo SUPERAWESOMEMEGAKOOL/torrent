@@ -56,6 +56,17 @@ def describe(g, nodes, crowd_by_edge):
     }
 
 
+def via_street(g, nodes, other_nodes):
+    """The named street this route uses most that the other route does not: 'via ...'."""
+    other = {edge_key(a, b) for a, b in zip(other_nodes, other_nodes[1:])}
+    metres = {}
+    for a, b in zip(nodes, nodes[1:]):
+        name = g[a][b].get("name", "")
+        if name and edge_key(a, b) not in other:
+            metres[name] = metres.get(name, 0) + g[a][b]["length"]
+    return max(metres, key=metres.get) if metres else "footpaths"
+
+
 def _dist2(p, q):
     return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
 
@@ -76,6 +87,8 @@ def plan(g, start, end, main_edges, level, preference="balanced", max_minutes=No
 
     fastest = describe(g, fast_nodes, crowd_by_edge)
     calmer = describe(g, calm_nodes, crowd_by_edge)
+    fastest["via"] = via_street(g, fast_nodes, calm_nodes)
+    calmer["via"] = via_street(g, calm_nodes, fast_nodes)
 
     cut = fastest["crowd"] - calmer["crowd"]
     extra = calmer["minutes"] - fastest["minutes"]

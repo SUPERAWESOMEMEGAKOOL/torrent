@@ -2,145 +2,295 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Torrent - walk around the rush</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  :root { --green:#2e9d5b; --amber:#e0a100; --red:#d64545; --blue:#2b6cd8; --ink:#1b1f24; --muted:#5f6b76; --line:#e3e6ea; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f7f9; }
-  header { display:flex; align-items:baseline; gap:.6rem; padding:.7rem 1rem; background:#fff; border-bottom:1px solid var(--line); }
-  header h1 { margin:0; font-size:1.3rem; }
-  header span { color:var(--muted); font-size:.95rem; }
-  #map { height:52vh; min-height:280px; }
-  main { max-width:720px; margin:0 auto; padding:.8rem; display:grid; grid-template-columns:minmax(0,1fr); gap:.7rem; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
-  .big { font-size:2rem; font-weight:700; }
-  .muted { color:var(--muted); font-size:.9rem; }
-  .badge { font-size:.8rem; font-weight:700; padding:.2rem .6rem; border-radius:99px; color:#fff; }
-  .live { background:var(--green); } .stale { background:#8a939b; }
-  .routes { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.7rem; }
-  .route { border:2px solid var(--line); }
-  .route.pick { border-color:var(--ink); }
-  .route h2 { margin:0 0 .2rem; font-size:1rem; display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .4rem; }
-  .swatch { width:14px; height:14px; border-radius:3px; display:inline-block; }
-  .tag { font-size:.75rem; font-weight:700; background:var(--ink); color:#fff; padding:.1rem .45rem; border-radius:6px; }
-  #why { font-size:1.05rem; }
-  form { display:flex; gap:.5rem; }
-  input { flex:1; font:inherit; padding:.55rem .7rem; border:1px solid #c9ced4; border-radius:8px; min-width:0; }
-  button { font:inherit; font-weight:600; padding:.55rem .9rem; border:0; border-radius:8px; background:var(--ink); color:#fff; }
-  button:disabled { opacity:.6; }
-  .bar { height:8px; border-radius:4px; background:var(--line); overflow:hidden; margin-top:.4rem; }
-  .bar div { height:100%; width:0; transition:width .6s, background .6s; }
-  footer { text-align:center; color:var(--muted); font-size:.8rem; padding:0 1rem 1.2rem; }
-  #error { display:none; background:#fff4e5; border-color:#f0c27a; }
+  :root {
+    --blue:#1a73e8; --green:#1e8e3e; --amber:#f9ab00; --red:#d93025; --grey:#80868b;
+    --ink:#202124; --muted:#5f6368; --line:#e8eaed; --soft:#f1f3f4;
+    --panel:400px; --shadow:0 1px 2px rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15);
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font:15px/1.4 Roboto, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color:var(--ink); }
+  #map { position:fixed; inset:0; background:#e5e3df; }
+
+  /* ---------- Side panel ---------- */
+  #panel { position:fixed; top:0; left:0; bottom:0; width:var(--panel); background:#fff; box-shadow:var(--shadow);
+           z-index:1000; display:flex; flex-direction:column; transition:transform .25s ease; }
+  #panel .scroll { overflow-y:auto; flex:1; padding:0 0 16px; }
+  .brand { display:flex; align-items:center; gap:10px; padding:14px 16px 6px; }
+  .brand b { font-size:20px; letter-spacing:.2px; }
+  .brand span { color:var(--muted); font-size:13px; }
+  .logo { width:28px; height:28px; border-radius:8px; background:var(--blue); display:grid; place-items:center; }
+  .icon-btn.close { margin-left:auto; display:none; }
+
+  /* Search-style ask box */
+  .search { margin:8px 16px 4px; display:flex; align-items:center; gap:8px; border-radius:24px; padding:4px 6px 4px 14px;
+            box-shadow:var(--shadow); background:#fff; }
+  .search input { flex:1; border:0; outline:0; font:inherit; padding:9px 0; min-width:0; background:transparent; }
+  .icon-btn { border:0; background:transparent; width:38px; height:38px; border-radius:50%; display:grid; place-items:center; cursor:pointer; color:var(--muted); }
+  .icon-btn:hover { background:var(--soft); }
+  .icon-btn:disabled { opacity:.4; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; padding:6px 16px 0; min-height:6px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; border:1px solid #dadce0; border-radius:16px; padding:4px 6px 4px 12px; font-size:13px; background:#fff; }
+  .chip button { border:0; background:transparent; cursor:pointer; color:var(--muted); font-size:15px; line-height:1; padding:0 4px; }
+  .hint { color:var(--muted); font-size:12.5px; padding:4px 18px 0; min-height:18px; }
+
+  /* From / to */
+  .trip { margin:12px 16px 0; display:grid; grid-template-columns:20px 1fr; row-gap:2px; align-items:center; }
+  .dot { width:12px; height:12px; border-radius:50%; border:3px solid var(--ink); background:#fff; justify-self:center; }
+  .dot.end { border-color:var(--red); background:var(--red); }
+  .dots { width:2px; height:14px; justify-self:center; background:repeating-linear-gradient(var(--grey) 0 2px, transparent 2px 5px); }
+  .trip div.t { padding:3px 0 3px 8px; }
+
+  .section { border-top:8px solid var(--soft); margin-top:14px; }
+  .label { font-size:12px; font-weight:500; letter-spacing:.6px; text-transform:uppercase; color:var(--muted); padding:14px 16px 6px; }
+
+  /* Live crowd */
+  .crowd { padding:0 16px; }
+  .crowd .row { display:flex; align-items:baseline; gap:8px; }
+  .crowd .num { font-size:30px; font-weight:500; }
+  .live { margin-left:auto; display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500; }
+  .live i { width:9px; height:9px; border-radius:50%; background:var(--grey); }
+  .live.on { color:var(--green); } .live.on i { background:var(--green); animation:pulse 1.6s infinite; }
+  .live.off { color:var(--muted); }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(30,142,62,.5);} 100% { box-shadow:0 0 0 8px rgba(30,142,62,0);} }
+  .meter { height:6px; border-radius:3px; background:var(--soft); overflow:hidden; margin:6px 0 4px; }
+  .meter div { height:100%; width:0; transition:width .6s, background .6s; }
+  .small { color:var(--muted); font-size:12.5px; }
+
+  /* Route list */
+  .route { display:grid; grid-template-columns:28px 1fr auto; gap:4px 10px; padding:12px 16px; cursor:pointer; border-left:4px solid transparent; }
+  .route:hover { background:#f8f9fa; }
+  .route.sel { background:#e8f0fe; border-left-color:var(--blue); }
+  .route .swatch { width:6px; height:36px; border-radius:3px; justify-self:center; margin-top:2px; }
+  .route .name { font-weight:500; }
+  .route .time { font-size:18px; font-weight:500; text-align:right; }
+  .route .sub { grid-column:2 / 4; color:var(--muted); font-size:13px; }
+  .route .rec[hidden] { display:none; }
+  .route .rec { display:inline-block; margin-left:6px; font-size:11.5px; font-weight:500; color:#fff; background:var(--green); border-radius:10px; padding:1px 8px; vertical-align:2px; }
+  .route.fast .time.bad { color:var(--red); }
+
+  /* Why */
+  .why { margin:4px 16px 0; padding:12px 14px; border-radius:12px; background:var(--soft); }
+  .why .src { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); margin-top:6px; }
+  #error { display:none; margin:10px 16px 0; padding:10px 12px; border-radius:8px; background:#fce8e6; color:#a50e0e; font-size:13px; }
+  .foot { color:var(--muted); font-size:11.5px; padding:16px; }
+
+  /* ---------- Phone: panel slides in from the side ---------- */
+  #topbar, #summary { display:none; }
+  @media (max-width: 700px) {
+    :root { --panel: min(88vw, 380px); }
+    #panel { transform:translateX(-105%); }
+    body.open #panel { transform:none; }
+    .icon-btn.close { display:grid; }
+    .leaflet-control-zoom { display:none; }
+    #topbar { display:flex; position:fixed; top:calc(10px + env(safe-area-inset-top)); left:10px; right:10px; z-index:900;
+              align-items:center; gap:6px; background:#fff; border-radius:24px; box-shadow:var(--shadow); padding:4px 6px; }
+    #topbar .title { flex:1; color:var(--muted); cursor:pointer; padding:8px 4px; }
+    #summary { display:block; position:fixed; top:calc(66px + env(safe-area-inset-top)); left:10px; right:10px; z-index:900;
+               background:#fff; border-radius:14px; box-shadow:var(--shadow); padding:10px 14px; cursor:pointer; }
+    #summary .go { font-weight:500; font-size:16px; }
+    #scrim { position:fixed; inset:0; background:rgba(0,0,0,.3); z-index:950; display:none; }
+    body.open #scrim { display:block; }
+    .leaflet-top.leaflet-left { top:130px; }
+  }
+  .leaflet-control-attribution { font-size:10px; }
+  /* Softer, paler map so the routes stand out */
+  .leaflet-tile-pane { filter: saturate(.45) brightness(1.06) contrast(.92); }
+  .pin { width:30px; height:30px; border-radius:50% 50% 50% 0; background:var(--red); transform:rotate(-45deg);
+         display:grid; place-items:center; box-shadow:0 1px 3px rgba(0,0,0,.4); border:2px solid #fff; }
+  .pin b { transform:rotate(45deg); color:#fff; font:700 12px Roboto, system-ui, sans-serif; }
+  .start { width:16px; height:16px; border-radius:50%; background:#fff; border:4px solid var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.4); }
 </style>
 </head>
 <body>
-<header><h1>Torrent</h1><span>walk around the rush</span></header>
 <div id="map"></div>
-<main>
-  <div class="card" id="error">Can't reach the server. Retrying every 3 s…</div>
 
-  <div class="card">
-    <div class="row">
-      <div><div class="muted">People counted on the main path</div><div class="big" id="people">–</div></div>
-      <span class="badge stale" id="badge">Stale</span>
+<!-- Phone only: search-style bar and a one-line summary on top of the map -->
+<div id="topbar">
+  <button class="icon-btn" id="menu" aria-label="Open panel">
+    <svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+  </button>
+  <div class="title" id="topbar-title">Ask Torrent…</div>
+</div>
+<div id="summary">
+  <div class="go" id="sum-go">Loading…</div>
+  <div class="small" id="sum-sub"></div>
+</div>
+<div id="scrim"></div>
+
+<!-- Side panel -->
+<aside id="panel">
+  <div class="scroll">
+    <div class="brand">
+      <div class="logo"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="#fff" d="M4 15c3 0 3-3 6-3s3 3 6 3 3-3 4-3v3c-1 0-1 3-4 3s-3-3-6-3-3 3-6 3zm0-6c3 0 3-3 6-3s3 3 6 3 3-3 4-3v3c-1 0-1 3-4 3S13 9 10 9s-3 3-6 3z"/></svg></div>
+      <div><b>Torrent</b><br><span>walk around the rush</span></div>
+      <button class="icon-btn close" id="close" aria-label="Close panel">
+        <svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>
+      </button>
     </div>
-    <div class="bar"><div id="levelbar"></div></div>
-    <div class="muted" id="age">Waiting for the first count</div>
-  </div>
 
-  <div class="routes">
-    <div class="card route" id="card-fastest">
-      <h2><span class="swatch" id="sw-fastest"></span>Fastest <span class="tag" id="tag-fastest" hidden>Go</span></h2>
-      <div class="big" id="min-fastest">–</div>
-      <div class="muted" id="crowd-fastest">–</div>
-    </div>
-    <div class="card route" id="card-calmer">
-      <h2><span class="swatch" style="background:var(--blue)"></span>Calmer <span class="tag" id="tag-calmer" hidden>Go</span></h2>
-      <div class="big" id="min-calmer">–</div>
-      <div class="muted" id="crowd-calmer">–</div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div id="why">Loading…</div>
-    <div class="muted" id="why-source"></div>
-  </div>
-
-  <div class="card">
-    <form id="ask">
-      <input id="text" maxlength="300" placeholder="e.g. I'm late for my train / I hate crowds" aria-label="What do you need?">
-      <button id="go">Ask</button>
+    <form class="search" id="ask">
+      <input id="text" maxlength="300" autocomplete="off" placeholder="Ask Torrent, e.g. “I'm late for my train”" aria-label="Ask Torrent">
+      <button class="icon-btn" id="go" aria-label="Ask">
+        <svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 9.5 16a6.5 6.5 0 0 0 4.2-1.6l.3.3v.8l5 5 1.5-1.5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14"/></svg>
+      </button>
     </form>
-    <div class="muted" id="ask-status">Tell Torrent what matters to you. Gemini reads it.</div>
+    <div class="chips" id="chips"></div>
+    <div class="hint" id="hint">Tell Torrent what matters to you. Gemini reads it.</div>
+
+    <div class="trip">
+      <span class="dot"></span><div class="t">Mapletree Business City</div>
+      <span class="dots"></span><div></div>
+      <span class="dot end"></span><div class="t">Labrador Park MRT</div>
+    </div>
+
+    <div id="error">Can't reach Torrent. Retrying…</div>
+
+    <div class="section">
+      <div class="label">Crowd on the main path now</div>
+      <div class="crowd">
+        <div class="row"><span class="num" id="people">–</span><span>people</span>
+          <span class="live off" id="live"><i></i><span id="live-text">Stale</span></span></div>
+        <div class="meter"><div id="meter"></div></div>
+        <div class="small" id="age">Waiting for the first count</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="label">Routes</div>
+      <div class="route" id="r-calmer" data-name="calmer">
+        <span class="swatch" style="background:var(--blue)"></span>
+        <div class="name">Calmer <span class="rec" id="rec-calmer" hidden>Recommended</span></div>
+        <div class="time" id="t-calmer">–</div>
+        <div class="sub" id="s-calmer"></div>
+      </div>
+      <div class="route fast" id="r-fastest" data-name="fastest">
+        <span class="swatch" id="sw-fastest"></span>
+        <div class="name">Fastest <span class="rec" id="rec-fastest" hidden>Recommended</span></div>
+        <div class="time" id="t-fastest">–</div>
+        <div class="sub" id="s-fastest"></div>
+      </div>
+      <div class="why">
+        <div id="why">Loading…</div>
+        <div class="src" id="why-src"></div>
+      </div>
+    </div>
+
+    <div class="foot">Counts only: Torrent never stores device addresses or names, and uses no cameras.
+      The count comes from a Bluetooth scan in the event hall and is shown as the crowd on the main path.</div>
   </div>
-</main>
-<footer>Venue (Mapletree Business City) → Labrador Park MRT. Counts only: Torrent never stores device addresses or names, and uses no cameras.<br>Map © OpenStreetMap contributors.</footer>
+</aside>
 
 <script>
 const POLL_MS = 3000;
-// What the user asked for. Polls keep using it, so the advice stays theirs.
-let settings = { preference: "balanced", max_minutes: null, request: "" };
+const VENUE = [1.27616, 103.80005], MRT = [1.27220, 103.80270];
+let settings = { preference: "balanced", max_minutes: null, request: "", label: "" };
+let selected = null;        // route the user tapped; null = follow the recommendation
+let lastRecommended = null;
 let fitted = false;
+const $ = (id) => document.getElementById(id);
+const phone = () => matchMedia("(max-width: 700px)").matches;
 
-const map = L.map("map", { zoomControl: true });
+// ---------- Map ----------
+const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([1.2742, 103.8013], 16);
+L.control.zoom({ position: "topright" }).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, attribution: "© OpenStreetMap contributors"
+  maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
-map.setView([1.2742, 103.8013], 16);
-L.marker([1.27616, 103.80005]).addTo(map).bindTooltip("Venue", { permanent: true, direction: "top" });
-L.marker([1.27220, 103.80270]).addTo(map).bindTooltip("Labrador Park MRT", { permanent: true, direction: "top" });
-const fastLine = L.polyline([], { weight: 6 }).addTo(map);
-const calmLine = L.polyline([], { color: "#2b6cd8", weight: 6, dashArray: "1 10", lineCap: "round" }).addTo(map);
+L.marker(VENUE, { icon: L.divIcon({ className: "", html: '<div class="start"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) })
+  .addTo(map).bindTooltip("Venue", { direction: "top", offset: [0, -8] });
+L.marker(MRT, { icon: L.divIcon({ className: "", html: '<div class="pin"><b>M</b></div>', iconSize: [30, 30], iconAnchor: [15, 30] }) })
+  .addTo(map).bindTooltip("Labrador Park MRT", { direction: "top", offset: [0, -30] });
+
+// Each route = white casing underneath + coloured line on top (like a navigation app).
+function routeLayer(colour) {
+  return {
+    casing: L.polyline([], { color: "#fff", weight: 11, opacity: 1 }).addTo(map),
+    line: L.polyline([], { color: colour, weight: 7, lineCap: "round" }).addTo(map),
+  };
+}
+// Dotted walking links: venue -> start of the routes, end of the routes -> MRT.
+const links = [L.polyline([], { color: "#5f6368", weight: 3, dashArray: "1 7", lineCap: "round" }).addTo(map),
+               L.polyline([], { color: "#5f6368", weight: 3, dashArray: "1 7", lineCap: "round" }).addTo(map)];
+const layers = { fastest: routeLayer("#d93025"), calmer: routeLayer("#1a73e8") };
+layers.fastest.line.on("click", () => select("fastest"));
+layers.calmer.line.on("click", () => select("calmer"));
 
 function crowdColour(level) {
-  if (level >= 0.66) return "#d64545";   // red: busy
-  if (level >= 0.33) return "#e0a100";   // amber
-  return "#2e9d5b";                      // green: quiet
+  if (level >= 0.66) return "#d93025";   // red: busy
+  if (level >= 0.33) return "#f9ab00";   // amber
+  return "#1e8e3e";                      // green: quiet
 }
-function $(id) { return document.getElementById(id); }
-function pct(x) { return Math.round(x * 100) + "% of walk in crowd"; }
 
+// ---------- Draw ----------
+let last = null;
 function show(d) {
+  last = d;
   $("error").style.display = "none";
   const c = d.crowd_now;
-  // Live count and badge. Never show stale data as live.
+
+  // Live count. Stale data is never shown as live.
   $("people").textContent = c.people === null ? "–" : c.people;
-  $("badge").textContent = c.stale ? "Stale" : "Live";
-  $("badge").className = "badge " + (c.stale ? "stale" : "live");
+  $("live").className = "live " + (c.stale ? "off" : "on");
+  $("live-text").textContent = c.stale ? "Stale" : "Live";
   $("age").textContent = c.age_seconds === null ? "Waiting for the first count"
-    : (c.stale ? "No update for " + Math.round(c.age_seconds / 60) + " min" : "Updated " + c.age_seconds + " s ago");
-  $("levelbar").style.width = Math.round(c.level * 100) + "%";
-  $("levelbar").style.background = crowdColour(c.level);
+    : c.stale ? "No update for " + Math.round(c.age_seconds / 60) + " min – showing the last count"
+    : "Updated " + c.age_seconds + " s ago · packed = " + c.packed_count + " people";
+  $("meter").style.width = Math.round(c.level * 100) + "%";
+  $("meter").style.background = crowdColour(c.level);
 
-  // Routes on the map: the fastest route is the main path, coloured by crowd.
+  // When the recommendation changes, follow it again.
+  if (d.recommended !== lastRecommended) { selected = null; lastRecommended = d.recommended; }
+  const focus = selected || d.recommended;
   const colour = crowdColour(c.level);
-  fastLine.setLatLngs(d.fastest.line).setStyle({ color: colour });
-  calmLine.setLatLngs(d.calmer.line);
-  const pickFast = d.recommended === "fastest";
-  fastLine.setStyle({ weight: pickFast ? 9 : 5, opacity: pickFast ? 1 : 0.7 });
-  calmLine.setStyle({ weight: pickFast ? 5 : 8, opacity: pickFast ? 0.7 : 1 });
-  (pickFast ? fastLine : calmLine).bringToFront();
-  if (!fitted) { map.fitBounds(fastLine.getBounds().extend(calmLine.getBounds()), { padding: [30, 30] }); fitted = true; }
-
-  // Route cards.
+  layers.fastest.line.setStyle({ color: colour });
   $("sw-fastest").style.background = colour;
-  for (const name of ["fastest", "calmer"]) {
-    $("min-" + name).textContent = Math.round(d[name].minutes) + " min";
-    $("crowd-" + name).textContent = pct(d[name].crowd);
-    $("tag-" + name).hidden = d.recommended !== name;
-    $("card-" + name).classList.toggle("pick", d.recommended === name);
-  }
 
-  // Explanation.
+  for (const name of ["fastest", "calmer"]) {
+    const r = d[name], on = name === focus;
+    layers[name].casing.setLatLngs(r.line).setStyle({ opacity: on ? 1 : 0.8, weight: on ? 12 : 9 });
+    layers[name].line.setLatLngs(r.line).setStyle({ opacity: on ? 1 : 0.8, weight: on ? 8 : 6 });
+    $("t-" + name).textContent = Math.round(r.minutes) + " min";
+    $("s-" + name).textContent = "via " + r.via + " · " + r.metres + " m · " + Math.round(r.crowd * 100) + "% in crowd";
+    $("rec-" + name).hidden = d.recommended !== name;
+    $("r-" + name).classList.toggle("sel", on);
+  }
+  $("t-fastest").classList.toggle("bad", c.level >= 0.66);
+  const other = focus === "fastest" ? "calmer" : "fastest";
+  layers[other].casing.bringToFront(); layers[other].line.bringToFront();
+  layers[focus].casing.bringToFront(); layers[focus].line.bringToFront();
+
+  const line = d.fastest.line;
+  links[0].setLatLngs([VENUE, line[0]]);
+  links[1].setLatLngs([line[line.length - 1], MRT]);
+  if (!fitted) { fitRoutes(); fitted = true; }
+
   $("why").textContent = d.explanation;
-  $("why-source").textContent = d.explanation_source === "gemini" ? "Explained by Gemini" : "Explained by template";
+  $("why-src").innerHTML = d.explanation_source === "gemini"
+    ? '<svg width="14" height="14" viewBox="0 0 24 24"><path fill="#1a73e8" d="M12 2c.6 5.4 4.6 9.4 10 10-5.4.6-9.4 4.6-10 10-.6-5.4-4.6-9.4-10-10C7.4 11.4 11.4 7.4 12 2"/></svg> Explained by Gemini'
+    : "Explained by Torrent (template)";
+
+  // Phone summary card
+  const rec = d[d.recommended];
+  $("sum-go").textContent = (d.recommended === "calmer" ? "Take the calmer route" : "Take the fastest route") + " · " + Math.round(rec.minutes) + " min";
+  $("sum-sub").textContent = (c.stale ? "Stale count" : (c.people ?? "–") + " people on the main path · Live") + " · tap for details";
 }
 
+function fitRoutes() {
+  const b = layers.fastest.line.getBounds().extend(layers.calmer.line.getBounds());
+  map.fitBounds(b, phone() ? { paddingTopLeft: [20, 150], paddingBottomRight: [20, 30] }
+                           : { paddingTopLeft: [420, 40], paddingBottomRight: [60, 40] });
+}
+
+function select(name) { selected = name; if (last) show(last); }
+$("r-fastest").onclick = () => select("fastest");
+$("r-calmer").onclick = () => select("calmer");
+
+// ---------- Data ----------
 async function poll() {
   const q = new URLSearchParams({ preference: settings.preference });
   if (settings.max_minutes) q.set("max_minutes", settings.max_minutes);
@@ -154,32 +304,55 @@ async function poll() {
   }
 }
 
+function renderChips() {
+  $("chips").innerHTML = "";
+  if (!settings.label) return;
+  const chip = document.createElement("span");
+  chip.className = "chip";
+  chip.textContent = settings.label;
+  const x = document.createElement("button");
+  x.textContent = "×"; x.setAttribute("aria-label", "Clear");
+  x.onclick = () => { settings = { preference: "balanced", max_minutes: null, request: "", label: "" };
+                      $("text").value = ""; $("hint").textContent = "Back to balanced."; $("topbar-title").textContent = "Ask Torrent…";
+                      renderChips(); poll(); };
+  chip.appendChild(x);
+  $("chips").appendChild(chip);
+}
+
 $("ask").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const text = $("text").value.trim();
   $("go").disabled = true;
-  $("ask-status").textContent = "Thinking…";
+  $("hint").textContent = "Gemini is reading your request…";
   try {
-    const r = await fetch("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text })
-    });
+    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    settings = { preference: d.parsed.preference, max_minutes: d.parsed.max_minutes, request: d.parsed.summary || "" };
-    if (d.parsed.source !== "gemini") settings.request = "";
-    $("ask-status").textContent = text
-      ? "Understood: " + d.parsed.preference + (d.parsed.max_minutes ? ", max " + d.parsed.max_minutes + " min" : "")
-        + (d.parsed.source === "gemini" ? " (Gemini)" : " (keyword rules)")
-      : "No request: using balanced.";
+    const d = await r.json(), p = d.parsed;
+    const names = { speed: "In a hurry", calm: "Avoid crowds", balanced: "Balanced" };
+    settings = { preference: p.preference, max_minutes: p.max_minutes,
+                 request: p.source === "gemini" ? (p.summary || "") : "",
+                 label: text ? names[p.preference] + (p.max_minutes ? " · max " + p.max_minutes + " min" : "") : "" };
+    $("hint").textContent = !text ? "No request: using balanced."
+      : p.source === "gemini" ? "Understood by Gemini: " + (p.summary || names[p.preference]) : "Understood by keyword rules (Gemini unavailable).";
+    $("topbar-title").textContent = text || "Ask Torrent…";
+    renderChips();
+    selected = null;
     show(d);
+    if (phone()) document.body.classList.remove("open");
   } catch (e) {
-    $("ask-status").textContent = "Couldn't send that. Try again.";
+    $("hint").textContent = "Couldn't send that. Try again.";
   } finally {
     $("go").disabled = false;
   }
 });
 
+// Phone: open / close the side panel
+const open = () => document.body.classList.add("open");
+const close = () => document.body.classList.remove("open");
+$("menu").onclick = open; $("topbar-title").onclick = () => { open(); setTimeout(() => $("text").focus(), 250); };
+$("summary").onclick = open; $("close").onclick = close; $("scrim").onclick = close;
+
+if (location.hash === "#panel") open();   // link straight to the open panel on a phone
 poll();
 setInterval(poll, POLL_MS);
 </script>
