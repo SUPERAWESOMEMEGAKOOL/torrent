@@ -6,14 +6,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.crowd import CrowdState, main_route
 from app.graph import load_graph
-from app.ai import explain, parse_request
-from app.routing import plan
+from app.ai import MAX_AUDIO, explain, parse_request, parse_voice
+from app.routing import find_routes, plan
 
 load_dotenv()
 
@@ -26,6 +26,7 @@ except ValueError:
 app = FastAPI(title="Torrent")
 graph = load_graph()                      # from data/graph.graphml, never downloads
 start_node, end_node, main_edges = main_route(graph)
+node_lists = find_routes(graph, start_node, end_node, main_edges)   # fast / hybrid / calm, once
 crowd = CrowdState(PACKED_COUNT)
 last_choice = {}  # (preference, max_minutes) -> last recommendation, for the sticky rule
 
@@ -69,9 +70,29 @@ def ask(req: AskRequest):
     return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"]), "parsed": parsed}
 
 
+AUDIO_TYPES = ("audio/wav", "audio/x-wav", "audio/wave")
+
+
+@app.post("/api/voice")
+async def voice(request: Request):
+    """A short WAV voice clip -> Gemini listens -> same answer as /api/ask, plus the transcript."""
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if mime not in AUDIO_TYPES:
+        raise HTTPException(415, "Send the recording as audio/wav")
+    audio = await request.body()
+    if len(audio) < 1000:
+        raise HTTPException(400, "Recording is empty or too short")
+    if len(audio) > MAX_AUDIO:
+        raise HTTPException(413, "Recording is too long (keep it under about 30 s)")
+    parsed = parse_voice(audio, "audio/wav")
+    if parsed is None:
+        raise HTTPException(422, "Couldn't understand that. Try again, or type your request.")
+    return {**route_answer(parsed["preference"], parsed["max_minutes"], parsed["summary"]), "parsed": parsed}
+
+
 def route_answer(preference="balanced", max_minutes=None, request_summary="", wait=True):
     key = (preference, max_minutes)
-    result = plan(graph, start_node, end_node, main_edges, crowd.level(), preference, max_minutes,
+    result = plan(graph, node_lists, main_edges, crowd.level(), preference, max_minutes,
                   previous=last_choice.get(key))
     last_choice[key] = result["recommended"]
     now = crowd.summary()
